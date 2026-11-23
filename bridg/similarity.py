@@ -62,7 +62,7 @@ def compute_rbo(
                 else:
                     y_leftover.add(y_elm)
 
-        score += (p ** i) * (acum_inter / (i + 1))
+        score += (p**i) * (acum_inter / (i + 1))
 
     return (1.0 - p) * score
 
@@ -104,7 +104,7 @@ def rbo_against_set(
             seen.add(item)
             if item in reference:
                 overlap += 1
-        score += (p ** i) * (overlap / (i + 1))
+        score += (p**i) * (overlap / (i + 1))
     return (1.0 - p) * score
 
 

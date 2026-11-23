@@ -148,9 +148,7 @@ class BridGConfig:
             or not math.isfinite(threshold)
             or not (0.0 <= threshold <= 1.0)
         ):
-            raise ValueError(
-                "rbo_threshold must be None or a finite number in [0, 1]"
-            )
+            raise ValueError("rbo_threshold must be None or a finite number in [0, 1]")
         if not isinstance(self.normalize_l2, bool):
             raise ValueError("normalize_l2 must be a bool")
         if not isinstance(self.reciprocal, bool):

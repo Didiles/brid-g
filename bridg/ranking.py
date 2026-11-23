@@ -25,9 +25,7 @@ def _as_probabilities(features: np.ndarray, metric: str) -> np.ndarray:
         raise ValueError(f"{metric} requires non-negative features")
     totals = features.sum(axis=1, keepdims=True)
     if np.any(totals <= 0):
-        raise ValueError(
-            f"{metric} requires every feature row to have a positive sum"
-        )
+        raise ValueError(f"{metric} requires every feature row to have a positive sum")
     return features / totals
 
 

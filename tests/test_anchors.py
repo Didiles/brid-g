@@ -138,9 +138,7 @@ class TestAnchorConfig:
 class TestAnchorPipeline:
     def test_all_matches_the_default_graph(self):
         features = np.random.RandomState(42).randn(20, 8)
-        default = BridGConfig(
-            k=5, mandatory=2, rbo_threshold=0.0, triangulation=2
-        )
+        default = BridGConfig(k=5, mandatory=2, rbo_threshold=0.0, triangulation=2)
         explicit = BridGConfig(
             k=5,
             mandatory=2,

@@ -81,9 +81,7 @@ class TestBuildBridG:
         assert graph.number_of_nodes() == 20
         assert nx.number_of_selfloops(graph) == 0
 
-    @pytest.mark.parametrize(
-        "metric", ["braycurtis", "jensenshannon", "hellinger"]
-    )
+    @pytest.mark.parametrize("metric", ["braycurtis", "jensenshannon", "hellinger"])
     def test_nonnegative_metrics_have_no_self_loops(self, toy_features, metric):
         features = np.abs(toy_features)
         cfg = BridGConfig(
@@ -229,4 +227,3 @@ class TestInfluenceDominance:
         )
         assert accepted_all == []
         assert edges_all == []
-
