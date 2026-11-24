@@ -5,7 +5,12 @@ import numpy as np
 import pytest
 
 from bridg import BridGConfig, build_brid_g
-from bridg.builder import EDGE_ORIGINS, EdgeTrace, partition_undirected
+from bridg.builder import (
+    EDGE_ORIGINS,
+    STAGE_TIMINGS,
+    EdgeTrace,
+    partition_undirected,
+)
 from bridg.ranking import (
     compute_distance_and_influence,
     knn_rankings,
@@ -88,6 +93,17 @@ class TestBuildBridG:
         counts = partition_undirected(traced, trace)
         undirected = {frozenset((int(u), int(v))) for u, v in graph.edges()}
         assert sum(counts.values()) == len(undirected)
+
+    def test_timings_fill_every_stage_without_changing_edges(self):
+        rng = np.random.RandomState(2)
+        features = rng.randn(30, 6).astype(np.float64)
+        config = BridGConfig()
+        plain, _graph = build_brid_g(features, config=config)
+        timings = {"stale": 1.0}
+        timed, _timed_graph = build_brid_g(features, config=config, timings=timings)
+        assert np.array_equal(plain, timed)
+        assert tuple(timings) == STAGE_TIMINGS
+        assert all(value >= 0.0 for value in timings.values())
 
     def test_influence_takes_priority_over_triangulation(self):
         edge_index = np.array([[0, 0, 2], [1, 1, 3]], dtype=np.int64)
