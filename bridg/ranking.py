@@ -29,22 +29,44 @@ def _as_probabilities(features: np.ndarray, metric: str) -> np.ndarray:
     return features / totals
 
 
+_SINGULAR_COVARIANCE = (
+    "mahalanobis covariance is not invertible "
+    "(need more samples than features, and no constant feature)"
+)
+
+
 def _inverse_covariance(features: np.ndarray) -> np.ndarray:
-    """Inverse of the sample covariance across rows (``ddof=1``)."""
+    """Inverse of the sample covariance across rows (``ddof=1``).
+
+    The rank test catches a singular covariance whose ``slogdet`` sign is
+    positive only through rounding, as when there are fewer rows than
+    features.
+    """
     cov = np.atleast_2d(np.cov(features, rowvar=False, ddof=1))
     sign, logdet = np.linalg.slogdet(cov)
     if sign <= 0 or not np.isfinite(logdet):
-        raise ValueError(
-            "mahalanobis covariance is not invertible "
-            "(need more samples than features, and no constant feature)"
-        )
+        raise ValueError(_SINGULAR_COVARIANCE)
+    if np.linalg.matrix_rank(cov) < cov.shape[0]:
+        raise ValueError(_SINGULAR_COVARIANCE)
     vi = np.linalg.inv(cov)
     if not np.isfinite(vi).all():
-        raise ValueError(
-            "mahalanobis covariance is not invertible "
-            "(need more samples than features, and no constant feature)"
-        )
+        raise ValueError(_SINGULAR_COVARIANCE)
     return vi
+
+
+def _mahalanobis_matrix(features: np.ndarray) -> np.ndarray:
+    """Pairwise Mahalanobis distance as Euclidean distance after whitening.
+
+    With ``VI = L L^T``, ``d(x, y) = ||(x - y) L||``. This costs
+    ``O(N D^2 + N^2 D)`` instead of the ``O(N^2 D^2)`` of a per-pair
+    quadratic form.
+    """
+    vi = _inverse_covariance(features)
+    try:
+        lower = np.linalg.cholesky((vi + vi.T) / 2.0)
+    except np.linalg.LinAlgError as exc:
+        raise ValueError(_SINGULAR_COVARIANCE) from exc
+    return pairwise_distances(features @ lower, metric="euclidean")
 
 
 def _feature_variances(features: np.ndarray) -> np.ndarray:
@@ -79,11 +101,12 @@ def _distance_matrix(
         with np.errstate(divide="ignore", invalid="ignore"):
             return pairwise_distances(ranks, metric="correlation")
 
+    if metric == "mahalanobis":
+        return _mahalanobis_matrix(features)
+
     kwargs: dict[str, float | np.ndarray] = {}
     if metric == "minkowski":
         kwargs["p"] = minkowski_p
-    elif metric == "mahalanobis":
-        kwargs["VI"] = _inverse_covariance(features)
     elif metric == "seuclidean":
         kwargs["V"] = _feature_variances(features)
     with np.errstate(divide="ignore", invalid="ignore"):
