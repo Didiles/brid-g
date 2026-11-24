@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Callable, Protocol
+from typing import Callable, Literal, Protocol, overload
 
 import numpy as np
 
@@ -13,6 +13,7 @@ EdgeFilter = Callable[[int, int], bool]
 ListSimFn = Callable[[Sequence[int], Sequence[int], int], float]
 SetSimFn = Callable[[Sequence[int], set[int], int], float]
 _ANCHOR_MODES = ("all", "random", "probabilistic", "incremental")
+ORIGIN_INFLUENCE = "influence"
 
 
 class RandomDraw(Protocol):
@@ -110,13 +111,42 @@ def select_anchors(
     return chosen
 
 
+@overload
 def influence_select(
     query: int,
     neighbors: Sequence[int],
     influence: np.ndarray,
     edge_filter: EdgeFilter,
     anchors: Sequence[int] | None = None,
-) -> tuple[list[int], set[int], list[list[int]]]:
+    *,
+    trace: Literal[False] = False,
+) -> tuple[list[int], set[int], list[list[int]]]: ...
+
+
+@overload
+def influence_select(
+    query: int,
+    neighbors: Sequence[int],
+    influence: np.ndarray,
+    edge_filter: EdgeFilter,
+    anchors: Sequence[int] | None = None,
+    *,
+    trace: Literal[True],
+) -> tuple[list[int], set[int], list[list[int]], list[str]]: ...
+
+
+def influence_select(
+    query: int,
+    neighbors: Sequence[int],
+    influence: np.ndarray,
+    edge_filter: EdgeFilter,
+    anchors: Sequence[int] | None = None,
+    *,
+    trace: bool = False,
+) -> (
+    tuple[list[int], set[int], list[list[int]]]
+    | tuple[list[int], set[int], list[list[int]], list[str]]
+):
     """Influence / dominance selection for one query node.
 
     For every neighbor used as an **anchor**, every candidate ``!= anchor``
@@ -133,6 +163,13 @@ def influence_select(
     (mutual reciprocity and/or similarity threshold). Insertion order of
     accepted neighbors is preserved for later triangulation.
 
+    Parameters
+    ----------
+    trace :
+        When True, also return one ``"influence"`` label per emitted edge,
+        in the same order. Default False keeps the three-tuple return and
+        the same edges.
+
     Returns
     -------
     accepted :
@@ -141,10 +178,14 @@ def influence_select(
         Set view of ``accepted``.
     edges :
         Directed edge list ``[query, neighbor]`` for accepted neighbors.
+    origins :
+        Present only when ``trace`` is True. One ``"influence"`` label per
+        entry of ``edges``.
     """
     accepted: list[int] = []
     accepted_set: set[int] = set()
     edges: list[list[int]] = []
+    origins: list[str] = []
     anchor_list = neighbors if anchors is None else anchors
 
     for anchor in anchor_list:
@@ -176,7 +217,11 @@ def influence_select(
                     accepted.append(candidate)
                     accepted_set.add(candidate)
                     edges.append([query, candidate])
+                    if trace:
+                        origins.append(ORIGIN_INFLUENCE)
 
+    if trace:
+        return accepted, accepted_set, edges, origins
     return accepted, accepted_set, edges
 
 
