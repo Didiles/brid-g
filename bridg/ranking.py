@@ -2,6 +2,12 @@
 
 from __future__ import annotations
 
+__all__ = [
+    "compute_distance_and_influence",
+    "knn_rankings",
+    "maybe_normalize_l2",
+]
+
 import numpy as np
 from scipy.spatial.distance import pdist, squareform
 from scipy.stats import rankdata

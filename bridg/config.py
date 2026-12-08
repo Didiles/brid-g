@@ -2,6 +2,12 @@
 
 from __future__ import annotations
 
+__all__ = [
+    "AnchorSelection",
+    "BridGConfig",
+    "DistanceMetric",
+]
+
 import math
 from dataclasses import dataclass
 from typing import Literal
@@ -43,7 +49,12 @@ _DISTANCE_METRICS = (
 
 @dataclass(frozen=True)
 class BridGConfig:
-    """Hyperparameters for BRID-G (paper / quali reference defaults).
+    """Hyperparameters for BRID-G.
+
+    Habitual defaults leave triangulation and mandatory edges off
+    (``None``). The published paper used ``mandatory=5`` and
+    ``triangulation=5``; pass those explicitly to rebuild that graph.
+    Reciprocity and the RBO gate stay on.
 
     Parameters
     ----------
@@ -52,8 +63,8 @@ class BridGConfig:
         ``int`` >= 1. ``bool`` is rejected.
     mandatory :
         Number of top-ranked neighbors forced as edges after triangulation
-        (no reciprocity / RBO filter). ``None`` or ``0`` disables the stage.
-        Otherwise an ``int`` >= 0. ``bool`` is rejected.
+        (no reciprocity / RBO filter). ``None`` (the default) or ``0``
+        disables the stage. Otherwise an ``int`` >= 0. ``bool`` is rejected.
     rbo_threshold :
         Minimum neighborhood similarity required when materializing filtered
         edges. ``None`` disables the similarity gate (reciprocity only if
@@ -61,8 +72,9 @@ class BridGConfig:
         ``bool`` is rejected.
     triangulation :
         Connect pairs among the first ``t`` accepted neighbors (insertion
-        order), still subject to the edge filter. ``None``, ``0`` or ``1``
-        disables the stage. Otherwise an ``int`` >= 0. ``bool`` is rejected.
+        order), still subject to the edge filter. ``None`` (the default),
+        ``0`` or ``1`` disables the stage. Otherwise an ``int`` >= 0.
+        ``bool`` is rejected.
     distance_metric :
         Lp family — ``"euclidean"`` (p=2), ``"manhattan"`` (p=1),
         ``"chebyshev"`` (p=∞), ``"minkowski"`` (order ``minkowski_p``) —
@@ -110,9 +122,9 @@ class BridGConfig:
     """
 
     k: int = 40
-    mandatory: int | None = 5
+    mandatory: int | None = None
     rbo_threshold: float | None = 0.1
-    triangulation: int | None = 5
+    triangulation: int | None = None
     distance_metric: DistanceMetric = "euclidean"
     minkowski_p: float = 3.0
     normalize_l2: bool = True

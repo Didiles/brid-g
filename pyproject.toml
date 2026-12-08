@@ -46,6 +46,9 @@ Repository = "https://github.com/Didiles/brid-g"
 where = ["."]
 include = ["bridg*"]
 
+[tool.setuptools.package-data]
+bridg = ["py.typed"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]

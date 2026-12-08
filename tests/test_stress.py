@@ -1,4 +1,4 @@
-"""Slow stress test: paper defaults on N=1000 synthetic embeddings."""
+"""Slow stress test: habitual defaults on N=1000 synthetic embeddings."""
 
 from __future__ import annotations
 

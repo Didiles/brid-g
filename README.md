@@ -200,9 +200,10 @@ Depends on `numpy`, `scipy`, `scikit-learn`, `networkx`.
 
 ## How to Run
 
-Everything goes through `BridGConfig` and `build_brid_g`. Paper
-defaults: `k=40`, `mandatory=5`, RBO $\theta=0.1$, `triangulation=5`,
-Euclidean, L2 only for ranking.
+Everything goes through `BridGConfig` and `build_brid_g`. Habitual
+defaults: `k=40`, no mandatory edges, RBO $\theta=0.1$, no triangulation,
+Euclidean, L2 only for ranking. Reciprocity stays on. The published
+paper used `mandatory=5` and `triangulation=5`.
 
 ```python
 import numpy as np
@@ -218,7 +219,7 @@ edge_index, G = build_brid_g(features)
 print(G.number_of_nodes(), G.number_of_edges())
 ```
 
-If you need to change the knobs:
+The published paper point turns the two stages back on:
 
 ```python
 cfg = BridGConfig(
@@ -248,9 +249,9 @@ python examples/basic_usage.py
 | Parameter | Default | Meaning |
 |-----------|---------|---------|
 | `k` | 40 | Neighborhood size (self excluded) |
-| `mandatory` | 5 | Top-`m` forced edges after triangulation (`None` to disable) |
+| `mandatory` | `None` | Top-`m` forced edges after triangulation (`None` / `0` disables; paper used 5) |
 | `rbo_threshold` | 0.1 | Min neighborhood similarity (`None` disables the gate) |
-| `triangulation` | 5 | Elite size for triangulation (`None` / `≤1` disables) |
+| `triangulation` | `None` | Elite size for triangulation (`None` / `≤1` disables; paper used 5) |
 | `distance_metric` | `"euclidean"` | `euclidean`, `manhattan`, `chebyshev`, `minkowski`, `cosine`, `correlation`, `canberra`, `braycurtis`, `mahalanobis`, `seuclidean`, `jensenshannon`, `hellinger`, `spearman` |
 | `minkowski_p` | `3` | Order $p$ when `distance_metric="minkowski"` (finite, $\geq 1$) |
 | `normalize_l2` | `True` | L2 for ranking only |
@@ -260,6 +261,10 @@ python examples/basic_usage.py
 | `anchor_selection` | `"all"` | Dominance anchors: `"all"`, `"random"`, `"probabilistic"`, `"incremental"` |
 | `anchor_probability` | `0.5` | Inclusion probability when `anchor_selection="random"` |
 | `anchor_seed` | `0` | Seed for `"random"`, `"probabilistic"`, and `"incremental"` draws |
+
+## API stability
+
+`0.1.x` freezes the graph. A patch release does not change `edge_index` for the same features and the same `BridGConfig`. The next minor version is the only place for a change to edge construction, including parallel query execution (`n_jobs`). Names the experiment code already imports stay importable from the same modules.
 
 ### Tests
 
@@ -272,7 +277,7 @@ pytest -m "not slow"
 # Input-error reports (exception type + message)
 pytest -v tests/test_errors.py
 
-# Stress: N=1000 with paper defaults. -s prints the graph summary
+# Stress: N=1000 with the habitual defaults. -s prints the graph summary
 pytest -s -v -m slow --durations=10
 ```
 
