@@ -2,6 +2,16 @@
 
 from __future__ import annotations
 
+__all__ = [
+    "SIMILARITY_FUNCTIONS",
+    "compute_jaccard",
+    "compute_rbo",
+    "get_set_similarity_fn",
+    "get_similarity_fn",
+    "jaccard_against_set",
+    "rbo_against_set",
+]
+
 from collections.abc import Sequence
 from typing import Callable
 

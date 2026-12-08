@@ -1,0 +1,19 @@
+{
+  "features_seed": 0,
+  "n": 36,
+  "d": 4,
+  "x_scale": 100.0,
+  "band_high": 3,
+  "default": {
+    "rows": 2,
+    "columns": 404,
+    "sha256": "d4ea54ae563dd9f26c88757e209a42d3f80af524e409b715e0fa73ac19870292"
+  },
+  "paper": {
+    "mandatory": 5,
+    "triangulation": 5,
+    "rows": 2,
+    "columns": 822,
+    "sha256": "187862cd0acac6bd2be2db9ac17a11aeedcfa52ca1cb4d917502863084bc57f7"
+  }
+}

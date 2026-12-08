@@ -2,6 +2,17 @@
 
 from __future__ import annotations
 
+__all__ = [
+    "EDGE_ORIGINS",
+    "ORIGIN_INFLUENCE",
+    "ORIGIN_MANDATORY",
+    "ORIGIN_TRIANGULATION",
+    "STAGE_TIMINGS",
+    "EdgeTrace",
+    "build_brid_g",
+    "partition_undirected",
+]
+
 from dataclasses import dataclass
 from time import perf_counter
 from typing import Literal, overload
@@ -177,14 +188,16 @@ def build_brid_g(
        materialize edges if reciprocal ∧ RBO
     4. Triangulation among the first ``t`` accepted neighbors (still filtered)
     5. Mandatory top-``m`` edges **without** filtering
-    6. Assemble undirected edge set
+    6. Assemble the raw directed edge list (both directions and duplicate
+       pairs kept) and, when requested, the undirected NetworkX graph
 
     Parameters
     ----------
     features :
         Feature matrix of shape ``(N, D)``.
     config :
-        Hyperparameters. Defaults to :class:`BridGConfig` paper settings.
+        Hyperparameters. Defaults to a new :class:`BridGConfig`, which
+        leaves triangulation and mandatory edges off.
     return_networkx :
         If True (default), also return a :class:`networkx.Graph`.
     trace :

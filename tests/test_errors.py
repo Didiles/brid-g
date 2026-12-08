@@ -62,6 +62,12 @@ def test_invalid_rbo_threshold(rbo_threshold):
         BridGConfig(rbo_threshold=rbo_threshold)
 
 
+def test_habitual_defaults_leave_triangulation_and_mandatory_off():
+    config = BridGConfig()
+    assert config.mandatory is None
+    assert config.triangulation is None
+
+
 def test_boundaries_that_still_disable_stages():
     disabled = BridGConfig(mandatory=0, triangulation=0, rbo_threshold=0.0)
     assert disabled.mandatory == 0
