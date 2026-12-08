@@ -2,7 +2,7 @@
 
 import numpy as np
 import pytest
-from scipy.spatial.distance import braycurtis, canberra, jensenshannon
+from scipy.spatial.distance import braycurtis, canberra, cdist, jensenshannon
 from scipy.stats import rankdata
 from sklearn.metrics import pairwise_distances
 
@@ -197,6 +197,20 @@ class TestMatrices:
             [[1.0, 0.0], [2.0, 0.0], [3.0, 0.0]],
             dtype=np.float64,
         )
+        with pytest.raises(ValueError, match="mahalanobis"):
+            compute_distance_and_influence(features, "mahalanobis")
+
+    def test_mahalanobis_matches_scipy_on_every_pair(self):
+        rng = np.random.RandomState(7)
+        features = rng.randn(30, 5)
+        dist, _infl = compute_distance_and_influence(features, "mahalanobis")
+        vi = np.linalg.inv(np.cov(features, rowvar=False, ddof=1))
+        expected = cdist(features, features, metric="mahalanobis", VI=vi)
+        assert np.allclose(dist, expected, atol=1e-10)
+
+    def test_mahalanobis_fewer_rows_than_features_rejected(self):
+        rng = np.random.RandomState(8)
+        features = rng.randn(6, 12)
         with pytest.raises(ValueError, match="mahalanobis"):
             compute_distance_and_influence(features, "mahalanobis")
 
