@@ -108,6 +108,8 @@ def build_brid_g(
     return_networkx: Literal[True] = True,
     trace: Literal[False] = False,
     timings: dict[str, float] | None = None,
+    neighbor_order: np.ndarray | None = None,
+    influence_matrix: np.ndarray | None = None,
 ) -> tuple[np.ndarray, nx.Graph]: ...
 
 
@@ -119,6 +121,8 @@ def build_brid_g(
     return_networkx: Literal[False],
     trace: Literal[False] = False,
     timings: dict[str, float] | None = None,
+    neighbor_order: np.ndarray | None = None,
+    influence_matrix: np.ndarray | None = None,
 ) -> np.ndarray: ...
 
 
@@ -130,6 +134,8 @@ def build_brid_g(
     return_networkx: Literal[True] = True,
     trace: Literal[True],
     timings: dict[str, float] | None = None,
+    neighbor_order: np.ndarray | None = None,
+    influence_matrix: np.ndarray | None = None,
 ) -> tuple[np.ndarray, nx.Graph, EdgeTrace]: ...
 
 
@@ -141,6 +147,8 @@ def build_brid_g(
     return_networkx: Literal[False],
     trace: Literal[True],
     timings: dict[str, float] | None = None,
+    neighbor_order: np.ndarray | None = None,
+    influence_matrix: np.ndarray | None = None,
 ) -> tuple[np.ndarray, EdgeTrace]: ...
 
 
@@ -151,6 +159,8 @@ def build_brid_g(
     return_networkx: bool = True,
     trace: bool = False,
     timings: dict[str, float] | None = None,
+    neighbor_order: np.ndarray | None = None,
+    influence_matrix: np.ndarray | None = None,
 ) -> (
     np.ndarray
     | tuple[np.ndarray, nx.Graph]
@@ -186,6 +196,17 @@ def build_brid_g(
         with wall-clock seconds for every key of ``STAGE_TIMINGS``. The RBO
         filter runs lazily, so its cost lands in ``influence`` and
         ``triangulation``. The graph is the same with or without it.
+    neighbor_order :
+        Optional integer array of shape ``(N, k_eff)`` with
+        ``k_eff = min(k, N - 1)``. Each row lists distinct neighbor ids and
+        does not include the query. When given, it replaces the distance
+        top-``k`` list used for anchors, the structural filter, and mandatory
+        edges. Default ``None`` keeps that distance list.
+    influence_matrix :
+        Optional finite array of shape ``(N, N)``. When given, bilateral
+        dominance reads this matrix, which may be asymmetric. Default
+        ``None`` keeps the influence of the configured distance. Neither
+        argument, left at ``None``, changes the ``edge_index``.
 
     Returns
     -------
@@ -229,12 +250,18 @@ def build_brid_g(
         metric=config.distance_metric,
         minkowski_p=config.minkowski_p,
     )
-    knn = knn_rankings(dist_matrix, config.k)
-
-    rank_lists = [knn[i].tolist() for i in range(num_nodes)]
+    if neighbor_order is None:
+        knn = knn_rankings(dist_matrix, config.k)
+        rank_lists = [knn[i].tolist() for i in range(num_nodes)]
+        # Effective k used for RBO depth (may be < config.k when N is small).
+        top_k = knn.shape[1]
+    else:
+        rank_lists, top_k = _validated_neighbor_order(
+            neighbor_order, num_nodes, config.k
+        )
+    if influence_matrix is not None:
+        influence = _validated_influence(influence_matrix, num_nodes)
     rank_sets = [set(lst) for lst in rank_lists]
-    # Effective k used for RBO depth (may be < config.k when N is small).
-    top_k = knn.shape[1]
     if measure:
         mark = _lap(spent, "distance_ranking", mark)
 
@@ -318,6 +345,50 @@ def build_brid_g(
     if isinstance(assembled, tuple):
         raise TypeError("assemble_graph returned a graph without being asked")
     return assembled, traced
+
+
+def _validated_neighbor_order(
+    order: np.ndarray,
+    num_nodes: int,
+    k: int,
+) -> tuple[list[list[int]], int]:
+    """Return rank lists of shape ``(N, min(k, N - 1))`` with the query excluded."""
+    array = np.asarray(order)
+    k_eff = min(k, num_nodes - 1)
+    if array.ndim != 2 or array.shape != (num_nodes, k_eff):
+        raise ValueError(
+            f"neighbor_order must have shape {(num_nodes, k_eff)}; got {array.shape}"
+        )
+    if array.dtype == np.bool_ or not np.issubdtype(array.dtype, np.integer):
+        raise ValueError("neighbor_order must be an integer array")
+    rows: list[list[int]] = []
+    for query in range(num_nodes):
+        row = array[query]
+        if np.any(row < 0) or np.any(row >= num_nodes):
+            raise ValueError(f"query {query} has a neighbor outside 0..{num_nodes - 1}")
+        ids = [int(item) for item in row]
+        if len(set(ids)) != len(ids):
+            raise ValueError(f"query {query} repeats a neighbor")
+        if query in ids:
+            raise ValueError(f"query {query} is listed as its own neighbor")
+        rows.append(ids)
+    return rows, k_eff
+
+
+def _validated_influence(matrix: np.ndarray, num_nodes: int) -> np.ndarray:
+    """Return a finite ``(N, N)`` dominance matrix. Asymmetry is kept."""
+    array = np.asarray(matrix)
+    if array.ndim != 2 or array.shape != (num_nodes, num_nodes):
+        raise ValueError(
+            f"influence_matrix must have shape {(num_nodes, num_nodes)}; "
+            f"got {array.shape}"
+        )
+    if array.dtype == np.bool_ or not np.issubdtype(array.dtype, np.number):
+        raise ValueError("influence_matrix must be numeric")
+    cast = np.array(array, dtype=np.float64, copy=True)
+    if not np.isfinite(cast).all():
+        raise ValueError("influence_matrix must contain only finite values")
+    return cast
 
 
 def _lap(spent: dict[str, float], stage: str, mark: float) -> float:
