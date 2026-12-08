@@ -63,3 +63,4 @@ data/flowers/
 
 # cursor
 .cursor/
+sync-git-state.json
