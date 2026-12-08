@@ -19,7 +19,16 @@ class _Draws:
         return next(self._values)
 
 
-def _select(neighbors, rank_lists, *, mode, probability=0.5, rng=None, top_k=3, query=0):
+def _select(
+    neighbors,
+    rank_lists,
+    *,
+    mode,
+    probability=0.5,
+    rng=None,
+    top_k=3,
+    query=0,
+):
     if rng is None:
         rng = np.random.default_rng(0)
     return select_anchors(
@@ -129,9 +138,7 @@ class TestAnchorConfig:
 class TestAnchorPipeline:
     def test_all_matches_the_default_graph(self):
         features = np.random.RandomState(42).randn(20, 8)
-        default = BridGConfig(
-            k=5, mandatory=2, rbo_threshold=0.0, triangulation=2
-        )
+        default = BridGConfig(k=5, mandatory=2, rbo_threshold=0.0, triangulation=2)
         explicit = BridGConfig(
             k=5,
             mandatory=2,

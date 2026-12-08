@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Optional, Tuple, Union
-
 import networkx as nx
 import numpy as np
 
@@ -26,10 +24,10 @@ from .stages import (
 
 def build_brid_g(
     features: np.ndarray,
-    config: Optional[BridGConfig] = None,
+    config: BridGConfig | None = None,
     *,
     return_networkx: bool = True,
-) -> Union[np.ndarray, Tuple[np.ndarray, nx.Graph]]:
+) -> np.ndarray | tuple[np.ndarray, nx.Graph]:
     """Build an undirected BRID-G graph from a feature matrix.
 
     Pipeline (canonical executed order):
@@ -79,9 +77,7 @@ def build_brid_g(
     if num_nodes < 2:
         raise ValueError("At least 2 samples are required.")
     if not np.isfinite(features).all():
-        raise ValueError(
-            "features must contain only finite values (no NaN/Inf)"
-        )
+        raise ValueError("features must contain only finite values (no NaN/Inf)")
 
     ranked = maybe_normalize_l2(features, config.normalize_l2)
     dist_matrix, influence = compute_distance_and_influence(
@@ -128,13 +124,9 @@ def build_brid_g(
         )
         edge_list.extend(infl_edges)
 
-        edge_list.extend(
-            triangulate(accepted, config.triangulation, edge_filter)
-        )
+        edge_list.extend(triangulate(accepted, config.triangulation, edge_filter))
 
-        _, mand_edges = add_mandatory(
-            query, neighbors, config.mandatory, accepted_set
-        )
+        _, mand_edges = add_mandatory(query, neighbors, config.mandatory, accepted_set)
         edge_list.extend(mand_edges)
 
     return assemble_graph(edge_list, num_nodes, return_networkx=return_networkx)
