@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from time import perf_counter
 from typing import Literal, overload
 
 import networkx as nx
@@ -27,6 +28,14 @@ from .stages import (
 
 ORIGIN_MANDATORY = "mandatory"
 ORIGIN_TRIANGULATION = "triangulation"
+STAGE_TIMINGS: tuple[str, ...] = (
+    "distance_ranking",
+    "anchors",
+    "influence",
+    "triangulation",
+    "mandatory",
+    "assembly",
+)
 EDGE_ORIGINS: tuple[str, ...] = (
     ORIGIN_INFLUENCE,
     ORIGIN_MANDATORY,
@@ -98,6 +107,7 @@ def build_brid_g(
     *,
     return_networkx: Literal[True] = True,
     trace: Literal[False] = False,
+    timings: dict[str, float] | None = None,
 ) -> tuple[np.ndarray, nx.Graph]: ...
 
 
@@ -108,6 +118,7 @@ def build_brid_g(
     *,
     return_networkx: Literal[False],
     trace: Literal[False] = False,
+    timings: dict[str, float] | None = None,
 ) -> np.ndarray: ...
 
 
@@ -118,6 +129,7 @@ def build_brid_g(
     *,
     return_networkx: Literal[True] = True,
     trace: Literal[True],
+    timings: dict[str, float] | None = None,
 ) -> tuple[np.ndarray, nx.Graph, EdgeTrace]: ...
 
 
@@ -128,6 +140,7 @@ def build_brid_g(
     *,
     return_networkx: Literal[False],
     trace: Literal[True],
+    timings: dict[str, float] | None = None,
 ) -> tuple[np.ndarray, EdgeTrace]: ...
 
 
@@ -137,6 +150,7 @@ def build_brid_g(
     *,
     return_networkx: bool = True,
     trace: bool = False,
+    timings: dict[str, float] | None = None,
 ) -> (
     np.ndarray
     | tuple[np.ndarray, nx.Graph]
@@ -167,6 +181,11 @@ def build_brid_g(
         When True, also return an :class:`EdgeTrace` with one origin label
         per column of the raw directed ``edge_index``. Default False. The
         ``edge_index`` is the same sequence produced with ``trace`` left off.
+    timings :
+        Optional dict, default None. When given, it is cleared and filled
+        with wall-clock seconds for every key of ``STAGE_TIMINGS``. The RBO
+        filter runs lazily, so its cost lands in ``influence`` and
+        ``triangulation``. The graph is the same with or without it.
 
     Returns
     -------
@@ -201,6 +220,9 @@ def build_brid_g(
     if not np.isfinite(features).all():
         raise ValueError("features must contain only finite values (no NaN/Inf)")
 
+    measure = timings is not None
+    spent = dict.fromkeys(STAGE_TIMINGS, 0.0)
+    mark = perf_counter() if measure else 0.0
     ranked = maybe_normalize_l2(features, config.normalize_l2)
     dist_matrix, influence = compute_distance_and_influence(
         ranked,
@@ -213,6 +235,8 @@ def build_brid_g(
     rank_sets = [set(lst) for lst in rank_lists]
     # Effective k used for RBO depth (may be < config.k when N is small).
     top_k = knn.shape[1]
+    if measure:
+        mark = _lap(spent, "distance_ranking", mark)
 
     sim_fn = get_similarity_fn(config.similarity, rbo_p=config.rbo_p)
     set_sim_fn = get_set_similarity_fn(config.similarity, rbo_p=config.rbo_p)
@@ -242,6 +266,8 @@ def build_brid_g(
             probability=config.anchor_probability,
             rng=rng,
         )
+        if measure:
+            mark = _lap(spent, "anchors", mark)
         if trace:
             accepted, accepted_set, infl_edges, infl_origins = influence_select(
                 query,
@@ -256,10 +282,14 @@ def build_brid_g(
                 query, neighbors, influence, edge_filter, anchors=anchors
             )
             infl_origins = []
+        if measure:
+            mark = _lap(spent, "influence", mark)
         tri_edges = triangulate(accepted, config.triangulation, edge_filter)
-        _, mand_edges = add_mandatory(
-            query, neighbors, config.mandatory, accepted_set
-        )
+        if measure:
+            mark = _lap(spent, "triangulation", mark)
+        _, mand_edges = add_mandatory(query, neighbors, config.mandatory, accepted_set)
+        if measure:
+            mark = _lap(spent, "mandatory", mark)
         edge_list.extend(infl_edges)
         edge_list.extend(tri_edges)
         edge_list.extend(mand_edges)
@@ -268,9 +298,11 @@ def build_brid_g(
             origins.extend([ORIGIN_TRIANGULATION] * len(tri_edges))
             origins.extend([ORIGIN_MANDATORY] * len(mand_edges))
 
-    assembled = assemble_graph(
-        edge_list, num_nodes, return_networkx=return_networkx
-    )
+    assembled = assemble_graph(edge_list, num_nodes, return_networkx=return_networkx)
+    if timings is not None:
+        _lap(spent, "assembly", mark)
+        timings.clear()
+        timings.update(spent)
     if not trace:
         return assembled
     if len(origins) != len(edge_list):
@@ -286,3 +318,9 @@ def build_brid_g(
     if isinstance(assembled, tuple):
         raise TypeError("assemble_graph returned a graph without being asked")
     return assembled, traced
+
+
+def _lap(spent: dict[str, float], stage: str, mark: float) -> float:
+    now = perf_counter()
+    spent[stage] += now - mark
+    return now
