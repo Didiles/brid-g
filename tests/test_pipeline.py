@@ -5,9 +5,30 @@ import numpy as np
 import pytest
 
 from bridg import BridGConfig, build_brid_g
-from bridg.ranking import compute_distance_and_influence, knn_rankings
+from bridg.builder import EDGE_ORIGINS, EdgeTrace, partition_undirected
+from bridg.ranking import (
+    compute_distance_and_influence,
+    knn_rankings,
+    maybe_normalize_l2,
+)
 from bridg.similarity import compute_rbo
-from bridg.stages import add_mandatory, influence_select
+from bridg.stages import ORIGIN_INFLUENCE, add_mandatory, influence_select
+
+
+def _undirected_knn(features: np.ndarray, config: BridGConfig) -> set[frozenset[int]]:
+    """Union of the two directed top-k lists, the same list the builder uses."""
+    ranked = maybe_normalize_l2(features, config.normalize_l2)
+    dist, _influence = compute_distance_and_influence(
+        ranked,
+        metric=config.distance_metric,
+        minkowski_p=config.minkowski_p,
+    )
+    knn = knn_rankings(dist, config.k)
+    return {
+        frozenset((int(query), int(neighbor)))
+        for query, row in enumerate(knn)
+        for neighbor in row
+    }
 
 
 @pytest.fixture()
@@ -46,6 +67,39 @@ class TestBuildBridG:
         assert np.array_equal(first, second)
         undirected = {frozenset((int(u), int(v))) for u, v in first.T}
         assert undirected == {frozenset(edge) for edge in graph.edges()}
+
+    def test_default_edges_are_inside_undirected_knn(self):
+        rng = np.random.RandomState(0)
+        features = rng.randn(40, 8).astype(np.float64)
+        config = BridGConfig()
+        _, graph = build_brid_g(features, config=config)
+        brid = {frozenset((int(u), int(v))) for u, v in graph.edges()}
+        assert brid <= _undirected_knn(features, config)
+
+    def test_trace_matches_untraced_edge_index_and_partitions_edges(self):
+        rng = np.random.RandomState(1)
+        features = rng.randn(25, 6).astype(np.float64)
+        config = BridGConfig()
+        plain, _graph = build_brid_g(features, config=config)
+        traced, graph, trace = build_brid_g(features, config=config, trace=True)
+        assert np.array_equal(plain, traced)
+        assert len(trace.origin) == traced.shape[1]
+        assert set(trace.origin) <= set(EDGE_ORIGINS)
+        counts = partition_undirected(traced, trace)
+        undirected = {frozenset((int(u), int(v))) for u, v in graph.edges()}
+        assert sum(counts.values()) == len(undirected)
+
+    def test_influence_takes_priority_over_triangulation(self):
+        edge_index = np.array([[0, 0, 2], [1, 1, 3]], dtype=np.int64)
+        trace = EdgeTrace(origin=("triangulation", "influence", "mandatory"))
+        counts = partition_undirected(edge_index, trace)
+        assert counts == {"influence": 1, "mandatory": 1, "triangulation": 0}
+        assert sum(counts.values()) == 2
+
+    def test_trace_label_count_must_match_columns(self):
+        edge_index = np.array([[0], [1]], dtype=np.int64)
+        with pytest.raises(ValueError, match="labels"):
+            partition_undirected(edge_index, EdgeTrace(origin=()))
 
     @pytest.mark.parametrize(
         "metric", ["manhattan", "chebyshev", "minkowski", "correlation"]
@@ -219,6 +273,11 @@ class TestInfluenceDominance:
         assert first_cand not in accepted_set
         assert accepted == [survivor]
         assert edges == [[query, survivor]]
+        traced = influence_select(
+            query, neighbors, infl, lambda _a, _b: True, anchors=[anchor], trace=True
+        )
+        assert traced[:3] == (accepted, accepted_set, edges)
+        assert traced[3] == [ORIGIN_INFLUENCE] * len(edges)
 
         # On the 3-node sub-cloud {0, 1, 2}, both all-anchor passes reject each other.
         neighbors_pair = knn_rankings(dist[:3, :3], k=2)[0].tolist()

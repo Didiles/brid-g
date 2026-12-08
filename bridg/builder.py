@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+from typing import Literal, overload
+
 import networkx as nx
 import numpy as np
 
@@ -14,6 +17,7 @@ from .ranking import (
 )
 from .similarity import get_set_similarity_fn, get_similarity_fn
 from .stages import (
+    ORIGIN_INFLUENCE,
     add_mandatory,
     influence_select,
     make_edge_filter,
@@ -21,13 +25,124 @@ from .stages import (
     triangulate,
 )
 
+ORIGIN_MANDATORY = "mandatory"
+ORIGIN_TRIANGULATION = "triangulation"
+EDGE_ORIGINS: tuple[str, ...] = (
+    ORIGIN_INFLUENCE,
+    ORIGIN_MANDATORY,
+    ORIGIN_TRIANGULATION,
+)
+
+
+@dataclass(frozen=True)
+class EdgeTrace:
+    """Origin of each column of the raw directed ``edge_index``.
+
+    ``origin[i]`` labels column ``i``. The label is ``influence``,
+    ``mandatory``, or ``triangulation``.
+    """
+
+    origin: tuple[str, ...]
+
+
+def partition_undirected(
+    edge_index: np.ndarray,
+    trace: EdgeTrace,
+) -> dict[str, int]:
+    """Count each undirected edge once, under an exclusive origin.
+
+    Influence wins over mandatory, and mandatory wins over triangulation,
+    when several directed copies created the same undirected edge. The
+    three counts sum to the number of undirected edges. A label that does
+    not cover every column, an unknown label, or a self-loop is an error.
+    """
+    columns = np.asarray(edge_index)
+    if columns.ndim != 2 or columns.shape[0] != 2:
+        raise ValueError(f"edge_index must have shape (2, E); got {columns.shape}")
+    n_columns = int(columns.shape[1])
+    if len(trace.origin) != n_columns:
+        raise ValueError(
+            f"trace has {len(trace.origin)} labels for {n_columns} directed edges"
+        )
+
+    labels_by_edge: dict[frozenset[int], set[str]] = {}
+    for column, label in enumerate(trace.origin):
+        if label not in EDGE_ORIGINS:
+            raise ValueError(f"unknown edge origin: {label!r}")
+        left = int(columns[0, column])
+        right = int(columns[1, column])
+        if left == right:
+            raise ValueError(f"trace edge is a self-loop at node {left}")
+        labels_by_edge.setdefault(frozenset((left, right)), set()).add(label)
+
+    counts = {name: 0 for name in EDGE_ORIGINS}
+    for labels in labels_by_edge.values():
+        for name in EDGE_ORIGINS:
+            if name in labels:
+                counts[name] += 1
+                break
+        else:
+            raise ValueError("undirected edge has no known origin")
+    if sum(counts.values()) != len(labels_by_edge):
+        raise ValueError(
+            f"provenance covers {sum(counts.values())} undirected edges, "
+            f"edge_index has {len(labels_by_edge)}"
+        )
+    return counts
+
+
+@overload
+def build_brid_g(
+    features: np.ndarray,
+    config: BridGConfig | None = None,
+    *,
+    return_networkx: Literal[True] = True,
+    trace: Literal[False] = False,
+) -> tuple[np.ndarray, nx.Graph]: ...
+
+
+@overload
+def build_brid_g(
+    features: np.ndarray,
+    config: BridGConfig | None = None,
+    *,
+    return_networkx: Literal[False],
+    trace: Literal[False] = False,
+) -> np.ndarray: ...
+
+
+@overload
+def build_brid_g(
+    features: np.ndarray,
+    config: BridGConfig | None = None,
+    *,
+    return_networkx: Literal[True] = True,
+    trace: Literal[True],
+) -> tuple[np.ndarray, nx.Graph, EdgeTrace]: ...
+
+
+@overload
+def build_brid_g(
+    features: np.ndarray,
+    config: BridGConfig | None = None,
+    *,
+    return_networkx: Literal[False],
+    trace: Literal[True],
+) -> tuple[np.ndarray, EdgeTrace]: ...
+
 
 def build_brid_g(
     features: np.ndarray,
     config: BridGConfig | None = None,
     *,
     return_networkx: bool = True,
-) -> np.ndarray | tuple[np.ndarray, nx.Graph]:
+    trace: bool = False,
+) -> (
+    np.ndarray
+    | tuple[np.ndarray, nx.Graph]
+    | tuple[np.ndarray, EdgeTrace]
+    | tuple[np.ndarray, nx.Graph, EdgeTrace]
+):
     """Build an undirected BRID-G graph from a feature matrix.
 
     Pipeline (canonical executed order):
@@ -48,6 +163,10 @@ def build_brid_g(
         Hyperparameters. Defaults to :class:`BridGConfig` paper settings.
     return_networkx :
         If True (default), also return a :class:`networkx.Graph`.
+    trace :
+        When True, also return an :class:`EdgeTrace` with one origin label
+        per column of the raw directed ``edge_index``. Default False. The
+        ``edge_index`` is the same sequence produced with ``trace`` left off.
 
     Returns
     -------
@@ -57,6 +176,9 @@ def build_brid_g(
         kept. The undirected set ``{frozenset((u, v))}`` equals ``G.edges``.
     G :
         Undirected NetworkX graph (only if ``return_networkx`` is True).
+    trace_result :
+        :class:`EdgeTrace` (only if ``trace`` is True), aligned with the
+        columns of ``edge_index``.
 
     Notes
     -----
@@ -104,7 +226,8 @@ def build_brid_g(
         sim_fn=sim_fn,
     )
 
-    edge_list = []
+    edge_list: list[list[int]] = []
+    origins: list[str] = []
     for query in range(num_nodes):
         neighbors = rank_lists[query]
 
@@ -119,14 +242,47 @@ def build_brid_g(
             probability=config.anchor_probability,
             rng=rng,
         )
-        accepted, accepted_set, infl_edges = influence_select(
-            query, neighbors, influence, edge_filter, anchors=anchors
+        if trace:
+            accepted, accepted_set, infl_edges, infl_origins = influence_select(
+                query,
+                neighbors,
+                influence,
+                edge_filter,
+                anchors=anchors,
+                trace=True,
+            )
+        else:
+            accepted, accepted_set, infl_edges = influence_select(
+                query, neighbors, influence, edge_filter, anchors=anchors
+            )
+            infl_origins = []
+        tri_edges = triangulate(accepted, config.triangulation, edge_filter)
+        _, mand_edges = add_mandatory(
+            query, neighbors, config.mandatory, accepted_set
         )
         edge_list.extend(infl_edges)
-
-        edge_list.extend(triangulate(accepted, config.triangulation, edge_filter))
-
-        _, mand_edges = add_mandatory(query, neighbors, config.mandatory, accepted_set)
+        edge_list.extend(tri_edges)
         edge_list.extend(mand_edges)
+        if trace:
+            origins.extend(infl_origins)
+            origins.extend([ORIGIN_TRIANGULATION] * len(tri_edges))
+            origins.extend([ORIGIN_MANDATORY] * len(mand_edges))
 
-    return assemble_graph(edge_list, num_nodes, return_networkx=return_networkx)
+    assembled = assemble_graph(
+        edge_list, num_nodes, return_networkx=return_networkx
+    )
+    if not trace:
+        return assembled
+    if len(origins) != len(edge_list):
+        raise ValueError(
+            f"trace has {len(origins)} labels for {len(edge_list)} directed edges"
+        )
+    traced = EdgeTrace(origin=tuple(origins))
+    if return_networkx:
+        if not isinstance(assembled, tuple):
+            raise TypeError("assemble_graph did not return a graph")
+        edge_index, graph = assembled
+        return edge_index, graph, traced
+    if isinstance(assembled, tuple):
+        raise TypeError("assemble_graph returned a graph without being asked")
+    return assembled, traced
